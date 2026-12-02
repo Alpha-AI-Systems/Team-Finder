@@ -10,6 +10,9 @@ services:
     name: teamfinder-backend
     runtime: docker
     plan: free
+    # Closest free region to the Supabase database (ap-southeast-2, Sydney);
+    # the agent makes many DB round trips per reply. Can't be changed after creation.
+    region: singapore
     branch: main
     dockerfilePath: ./docker/backend.Dockerfile
     dockerContext: .
