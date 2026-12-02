@@ -1,9 +1,9 @@
 # LangGraph and LangChain dependencies
-langgraph>=1.0.8
-langchain>=0.3.0
-langchain-anthropic>=0.1.0
-langchain-openai>=0.2.0  # DeepSeek / Qwen / OpenRouter (OpenAI-compatible)
-langchain-core>=0.2.0
+langgraph>=1.0.8,<2
+langchain>=1.0,<2  # agent.py uses langchain.agents.create_agent (1.x API)
+langchain-anthropic>=1.0,<2
+langchain-openai>=1.0,<2  # DeepSeek / Qwen / OpenRouter (OpenAI-compatible)
+langchain-core>=1.0,<2
 langchain-mcp-adapters>=0.1.0
 
 # Anthropic Claude API
@@ -18,14 +18,15 @@ python-dotenv>=1.0.0
 # Database
 psycopg2-binary>=2.9.0
 psycopg[binary,pool]>=3.1.0
-langgraph-checkpoint-postgres>=2.0.0
+langgraph-checkpoint-postgres>=2.0.0,<4
 
 # FastAPI for REST API
 fastapi>=0.109.0
 uvicorn>=0.27.0
 
 # Error tracking
-sentry-sdk[fastapi]>=2.0.0
+# <3: sentry-sdk 3.0 removed send_default_pii, which crashed startup on Render
+sentry-sdk[fastapi]>=2.0.0,<3
 
 # JWT verification for Supabase auth (RS256/ES256 needs cryptography)
 PyJWT>=2.8.0
