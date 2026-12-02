@@ -33,6 +33,9 @@ services:
       # Set the key matching LLM_PROVIDER, e.g. OPENROUTER_API_KEY for openrouter.
       - key: OPENROUTER_API_KEY
         sync: false
+      # Optional: pin a model (must support tool calling). Default: openrouter/free.
+      - key: LLM_MODEL
+        value: nvidia/nemotron-3-ultra-550b-a55b:free
       # Comma-separated extra CORS origins; *.vercel.app is already allowed.
       - key: ALLOWED_ORIGINS
         value: https://team-finder-self.vercel.app

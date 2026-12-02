@@ -644,7 +644,10 @@ Visit https://roadmap.sh to explore all roadmaps!"""
 _OPENAI_COMPATIBLE_PROVIDERS = {
     "deepseek": ("https://api.deepseek.com", "deepseek-chat", "DEEPSEEK_API_KEY"),
     "qwen": ("https://dashscope-intl.aliyuncs.com/compatible-mode/v1", "qwen-plus", "DASHSCOPE_API_KEY"),
-    "openrouter": ("https://openrouter.ai/api/v1", "deepseek/deepseek-chat-v3-0324:free", "OPENROUTER_API_KEY"),
+    # openrouter/free auto-routes to a currently available free model; specific
+    # ":free" models get withdrawn (deepseek-chat-v3-0324:free was, 2026-12-03).
+    # Pin a stronger one with LLM_MODEL, e.g. nvidia/nemotron-3-ultra-550b-a55b:free
+    "openrouter": ("https://openrouter.ai/api/v1", "openrouter/free", "OPENROUTER_API_KEY"),
 }
 
 
