@@ -2,10 +2,15 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabaseServer';
 import { getUniversityFromEmail } from '@/data/universities';
 import { logger } from '@/lib/logger';
+import { getPublicOrigin } from '@/lib/publicOrigin';
 
 export async function GET(req: NextRequest) {
   const requestUrl = new URL(req.url);
+  const origin = getPublicOrigin(req);
   const code = requestUrl.searchParams.get('code');
+  const nextParam = requestUrl.searchParams.get('next');
+  // Only same-site relative paths, so the link can't redirect off-site.
+  const next = nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//') ? nextParam : '/dashboard';
 
   if (code) {
     const supabase = createClient();  
@@ -14,9 +19,10 @@ export async function GET(req: NextRequest) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
 
     if (error) {
-      // Redirect to login with error
+      // Recovery links go back to the reset page so the user sees why it failed
+      const errorTarget = next === '/auth/reset-password' ? '/auth/reset-password' : '/auth/login';
       return NextResponse.redirect(
-        `${requestUrl.origin}/auth/login?error=${encodeURIComponent(error.message)}`
+        `${origin}${errorTarget}?error=${encodeURIComponent(error.message)}`
       );
     }
 
@@ -35,7 +41,7 @@ export async function GET(req: NextRequest) {
         const university = getUniversityFromEmail(user.email!);
         if (!university) {
           return NextResponse.redirect(
-            `${requestUrl.origin}/auth/login?error=${encodeURIComponent('Unrecognized university email')}`
+            `${origin}/auth/login?error=${encodeURIComponent('Unrecognized university email')}`
           );
         }
 
@@ -51,16 +57,16 @@ export async function GET(req: NextRequest) {
         if (insertError) {
           logger.error('[callback] Profile creation error:', insertError);
           return NextResponse.redirect(
-            `${requestUrl.origin}/auth/login?error=${encodeURIComponent('Failed to create profile')}`
+            `${origin}/auth/login?error=${encodeURIComponent('Failed to create profile')}`
           );
         }
       }
     }
 
-    // Redirect to dashboard after successful verification
-    return NextResponse.redirect(`${requestUrl.origin}/dashboard`);
+    // Redirect after successful verification (dashboard unless ?next= was given)
+    return NextResponse.redirect(`${origin}${next}`);
   }
 
   // No code provided, redirect to login
-  return NextResponse.redirect(`${requestUrl.origin}/auth/login`);
+  return NextResponse.redirect(`${origin}/auth/login`);
 }

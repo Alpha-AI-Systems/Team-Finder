@@ -18,7 +18,7 @@ import uuid
 
 # Add parent directory to path to import agent
 sys.path.append(os.path.dirname(os.path.dirname(__file__)))
-from ai_agent.agent import create_university_assistant
+from ai_agent.agent import create_university_assistant, llm_required_env_vars
 from app.core.auth import verify_supabase_jwt, AuthenticatedUser
 from langchain_core.messages import HumanMessage, AIMessage
 
@@ -31,7 +31,7 @@ sentry_sdk.init(
 # Initialize FastAPI app
 app = FastAPI(
     title="University Career Assistant API",
-    description="AI-powered career guidance using Claude",
+    description="AI-powered career guidance (configurable LLM provider)",
     version="1.0.0"
 )
 
@@ -99,7 +99,6 @@ logger = logging.getLogger(__name__)
 REQUIRED_ENV_VARS = [
     "NEXT_PUBLIC_SUPABASE_URL",
     "DATABASE_URL",
-    "ANTHROPIC_API_KEY",
 ]
 
 # Store active agent instances (in-memory for now)
@@ -108,7 +107,7 @@ _agent_lock = asyncio.Lock()
 
 @app.on_event("startup")
 async def startup():
-    missing = [v for v in REQUIRED_ENV_VARS if not os.getenv(v)]
+    missing = [v for v in REQUIRED_ENV_VARS + llm_required_env_vars() if not os.getenv(v)]
     if missing:
         raise RuntimeError(f"Missing required environment variables: {', '.join(missing)}")
 
@@ -149,7 +148,7 @@ async def root():
     return {
         "status": "online",
         "service": "University Career Assistant API",
-        "powered_by": "Claude (Anthropic)"
+        "powered_by": os.getenv("LLM_PROVIDER", "anthropic")
     }
 
 @app.post("/api/chat", response_model=ChatResponse)

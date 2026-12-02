@@ -1,0 +1,56 @@
+# Run the whole stack with one command (values come from ./.env, see .env.example):
+#   docker compose up --build              -> frontend http://localhost:3002 + backend
+#   docker compose --profile allinone up --build teamfinder
+#                                           -> single all-in-one container on :7860
+#
+# The browser only talks to the frontend; it proxies /backend/* to the backend
+# container, so no CORS setup is needed.
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    env_file: .env
+    environment:
+      PORT: "8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend.Dockerfile
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3002}
+        BACKEND_INTERNAL_URL: http://backend:8000
+    env_file: .env
+    environment:
+      PORT: "3002"
+    ports:
+      - "3002:3002"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  # Same image a single-container host runs (root Dockerfile).
+  teamfinder:
+    profiles: ["allinone"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:7860}
+    env_file: .env
+    ports:
+      - "7860:7860"
+    restart: unless-stopped

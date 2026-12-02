@@ -1,28 +1,36 @@
-# Keep the build context small. The Dockerfile only COPYs backend/ and
-# data/raw/majors/majors_plans/, but trimming here speeds the context upload.
+# Images only COPY backend/, frontend/ and docker/. Trim everything else so the
+# build context stays small, and keep secrets out of every image.
 
 .git/
 .gitignore
+.github/
+.claude/
+.mcp.json
 
-# Frontend stays on Vercel, never needed in the backend image.
-frontend/
+# Secrets / local env files: runtime config comes from the environment.
+**/.env
+**/.env.*
+!**/.env.example
 
-# Data generation tooling and large raw assets the backend does not load.
-data/generators/
-data/extraction/
-data/raw/majors/*.pdf
+# Not used by any image.
+data/
+docs/
+workflow/
+scripts/
+supabase/
+insert_external_projects.sql
+*.md
 
-node_modules/
+# Frontend build output and dependencies are rebuilt inside the image.
 **/node_modules/
+frontend/.next/
+frontend/out/
+frontend/.vercel/
 
-# Python caches and local env files.
+# Python caches.
 **/__pycache__/
 **/*.pyc
 **/*.pyo
-.env
-.env.*
-backend/.env
-backend/.env.*
 
 # Local-only helpers.
 backend/start_server.bat

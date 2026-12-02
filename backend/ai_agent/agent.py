@@ -1,6 +1,7 @@
 """
 University Career Assistant AI Agent
-Built with LangGraph and Claude (Anthropic)
+Built with LangGraph. LLM provider is configurable via LLM_PROVIDER
+(anthropic | deepseek | qwen | openrouter | openai-compatible).
 """
 
 import os
@@ -14,7 +15,6 @@ import psycopg2
 from psycopg2 import pool as pg_pool
 from psycopg2.extras import RealDictCursor
 
-from langchain_anthropic import ChatAnthropic
 from langchain_core.tools import tool
 from langchain_core.messages import HumanMessage, AIMessage
 from langchain_core.runnables import RunnableConfig
@@ -38,7 +38,7 @@ def _load_major_plans() -> dict:
     try:
         import importlib.util
         plans_path = os.path.join(
-            os.path.dirname(__file__), "..", "..", "data", "raw", "majors", "majors_plans", "plans.py"
+            os.path.dirname(__file__), "..", "majors_plans", "plans.py"
         )
         plans_path = os.path.abspath(plans_path)
         spec = importlib.util.spec_from_file_location("majors_plans", plans_path)
@@ -638,24 +638,76 @@ Node.js, GraphQL, Docker, Kubernetes, PostgreSQL, MongoDB
 Visit https://roadmap.sh to explore all roadmaps!"""
 
 
+# ==================== LLM Provider ====================
+
+# Defaults for OpenAI-compatible providers: (base_url, default model, API key env var)
+_OPENAI_COMPATIBLE_PROVIDERS = {
+    "deepseek": ("https://api.deepseek.com", "deepseek-chat", "DEEPSEEK_API_KEY"),
+    "qwen": ("https://dashscope-intl.aliyuncs.com/compatible-mode/v1", "qwen-plus", "DASHSCOPE_API_KEY"),
+    "openrouter": ("https://openrouter.ai/api/v1", "deepseek/deepseek-chat-v3-0324:free", "OPENROUTER_API_KEY"),
+}
+
+
+def llm_required_env_vars() -> List[str]:
+    """Env vars the configured LLM provider needs (used by main.py startup check)."""
+    provider = os.getenv("LLM_PROVIDER", "anthropic").strip().lower()
+    if provider == "anthropic":
+        return ["ANTHROPIC_API_KEY"]
+    if provider in _OPENAI_COMPATIBLE_PROVIDERS:
+        if os.getenv("LLM_API_KEY"):
+            return []
+        return [_OPENAI_COMPATIBLE_PROVIDERS[provider][2]]
+    return ["LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL"]
+
+
+def build_llm():
+    """Build the chat model from LLM_PROVIDER (default: anthropic).
+
+    Optional overrides for any provider: LLM_MODEL, LLM_BASE_URL, LLM_API_KEY.
+    """
+    provider = os.getenv("LLM_PROVIDER", "anthropic").strip().lower()
+    model_override = os.getenv("LLM_MODEL")
+
+    if provider == "anthropic":
+        from langchain_anthropic import ChatAnthropic
+        api_key = os.getenv("ANTHROPIC_API_KEY")
+        if not api_key:
+            raise ValueError("ANTHROPIC_API_KEY must be set when LLM_PROVIDER=anthropic")
+        model = model_override or "claude-sonnet-4-20250514"
+        print(f"LLM: anthropic / {model}")
+        return ChatAnthropic(model=model, temperature=0.0, api_key=api_key, max_tokens=4096)
+
+    from langchain_openai import ChatOpenAI
+    base_url, default_model, key_var = _OPENAI_COMPATIBLE_PROVIDERS.get(
+        provider, (None, None, "LLM_API_KEY")
+    )
+    api_key = os.getenv("LLM_API_KEY") or os.getenv(key_var)
+    base_url = os.getenv("LLM_BASE_URL") or base_url
+    model = model_override or default_model
+    if not (api_key and base_url and model):
+        raise ValueError(
+            f"LLM_PROVIDER={provider} needs an API key ({key_var} or LLM_API_KEY), "
+            "and for unknown providers also LLM_BASE_URL and LLM_MODEL"
+        )
+    print(f"LLM: {provider} / {model} @ {base_url}")
+    return ChatOpenAI(
+        model=model,
+        temperature=0.0,
+        api_key=api_key,
+        base_url=base_url,
+        max_tokens=4096,
+    )
+
+
 # ==================== Agent Setup ====================
 
 async def create_university_assistant():
     """Create and configure the University Career Assistant AI Agent."""
-    anthropic_api_key = os.getenv("ANTHROPIC_API_KEY")
     database_url = os.getenv("DATABASE_URL")
-
-    if not anthropic_api_key:
-        raise ValueError("ANTHROPIC_API_KEY must be set in .env file")
     if not database_url:
         raise ValueError("DATABASE_URL must be set in .env file")
 
-    llm = ChatAnthropic(
-        model="claude-sonnet-4-20250514",
-        temperature=0.0,
-        api_key=anthropic_api_key,
-        max_tokens=4096
-    )
+    llm = build_llm()
 
     profile_tools = [
         get_my_profile,
@@ -718,7 +770,7 @@ async def run_agent_terminal():
     """Run the agent in terminal mode for interactive conversations."""
     print("=" * 60)
     print("University Career Assistant AI")
-    print("Powered by Claude (Anthropic) and LangGraph")
+    print(f"Powered by {os.getenv('LLM_PROVIDER', 'anthropic')} and LangGraph")
     print("=" * 60)
     print("\nType 'exit' or 'quit' to end the conversation.")
     print("Type 'clear' to start a new conversation.\n")

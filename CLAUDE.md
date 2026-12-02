@@ -26,6 +26,18 @@ On Windows, `backend/start_server.bat` does the same.
 
 Endpoints: `GET /` (status), `GET /api/health` (agent + DB readiness), `POST /api/chat` (JWT-auth required).
 
+### Docker
+```bash
+docker compose up --build                                # frontend :3002 + backend, values from ./.env
+docker compose --profile allinone up --build teamfinder  # single all-in-one container on :7860
+```
+- Production backend: Render free web service from `render.yaml` (Blueprint, `docker/backend.Dockerfile`, auto-deploys on push to `main`); frontend stays on Vercel. Azure for Students verification failed for the JU account (2026-12-02).
+- Root `Dockerfile`: all-in-one image (Next standalone on `$PORT`, default 7860, plus backend on internal `127.0.0.1:8000`, started by `docker/start-all.sh`; the backend restarts in a loop so the site stays up if the AI fails). `docker/frontend.Dockerfile` and `docker/backend.Dockerfile` are the per-service images compose uses. Build context is always the repo root.
+- Docker builds set `NEXT_OUTPUT_STANDALONE=1` and `BACKEND_INTERNAL_URL`; `next.config.mjs` then proxies `/backend/*` to the backend, so the browser uses `NEXT_PUBLIC_BACKEND_URL=/backend` (same origin, no CORS). Vercel builds leave both unset and are unaffected.
+- `NEXT_PUBLIC_*` values are baked in at build time (build args); secrets are runtime env only.
+- Redirects in route handlers and middleware must use `getPublicOrigin(req)` (`src/lib/publicOrigin.ts`), never `new URL(req.url).origin`: in standalone mode that is the bind address (`http://0.0.0.0:7860`).
+- Hugging Face Spaces can't host the backend: Spaces block outbound Postgres ports (5432/6543), which the agent needs.
+
 ### Data prefetcher (`data/generators/prefetcher-ts/`)
 ```bash
 npm run fetch:major      # Fetch resources for a single major
@@ -51,7 +63,7 @@ There is no automated test suite. Manual verification flow lives in `TESTING_GUI
 
 **Frontend** (`frontend/src/`): Next.js App Router with TypeScript and TailwindCSS. Supabase client handles auth and all direct DB reads. API routes in `src/app/api/` handle writes requiring server-side auth.
 
-**Backend** (`backend/`): Python FastAPI server. It hosts a LangGraph agent backed by Claude (`claude-sonnet-4-20250514`) with **14 hand-written `@tool` functions** in `backend/ai_agent/agent.py`, grouped as:
+**Backend** (`backend/`): Python FastAPI server. It hosts a LangGraph agent whose LLM is chosen by `LLM_PROVIDER` (`build_llm()` in `agent.py`: `anthropic` default → `claude-sonnet-4-20250514`; `deepseek` / `qwen` / `openrouter` / custom via OpenAI-compatible `ChatOpenAI`) with **14 hand-written `@tool` functions** in `backend/ai_agent/agent.py`, grouped as:
 - **Profile (3):** `get_my_profile`, `get_learning_progress`, `mark_learning_item_complete`
 - **Read (4):** `search_courses`, `search_skills_catalog`, `get_available_projects`, `find_teammates`
 - **Write (4):** `add_course_to_student`, `remove_course_from_student`, `add_skill_to_student`, `remove_skill_from_student`
@@ -59,7 +71,7 @@ There is no automated test suite. Manual verification flow lives in `TESTING_GUI
 
 The agent is a singleton cached in memory; it connects to the Supabase PostgreSQL database via `DATABASE_URL` using a `psycopg2.ThreadedConnectionPool` for tool queries and a separate `psycopg AsyncConnectionPool` for LangGraph's `AsyncPostgresSaver` checkpointer (which persists conversation state **in the same Supabase DB**). Thread IDs are formatted `{user_id}:{uuid}`; `main.py` enforces per-user thread ownership by prefix match before resuming a thread — this is the multi-tenant boundary.
 
-At startup the agent loads hardcoded curricula from `data/raw/majors/majors_plans/plans.py` for 12 major codes (`AI_JU`, `BIT_JU`, `CIS_JU`, `CS_JU`, `CYS_JU`, `DS_JU`, `BIT_HU`, `CIS_HU`, `CS_HU`, `CYS_HU`, `DSAI_HU`, `SWE_HU`). Adding a new major requires updating both `_VALID_MAJOR_CODES` in `agent.py` and `plans.py`.
+At startup the agent loads hardcoded curricula from `backend/majors_plans/plans.py` for 12 major codes (`AI_JU`, `BIT_JU`, `CIS_JU`, `CS_JU`, `CYS_JU`, `DS_JU`, `BIT_HU`, `CIS_HU`, `CS_HU`, `CYS_HU`, `DSAI_HU`, `SWE_HU`). Adding a new major requires updating both `_VALID_MAJOR_CODES` in `agent.py` and `backend/majors_plans/plans.py`.
 
 CORS in `main.py` allows any `*.vercel.app` origin, any `localhost`/`127.0.0.1` port, plus a comma-separated `ALLOWED_ORIGINS` env var.
 
@@ -104,16 +116,17 @@ Copy `.env.example` to `.env` in the root. The frontend reads from `frontend/.en
 
 | Variable | Used by |
 |---|---|
-| `ANTHROPIC_API_KEY` | Backend AI agent |
+| `LLM_PROVIDER` | Backend AI agent model provider (`anthropic` default, `deepseek`, `qwen`, `openrouter`, custom); optional `LLM_MODEL` / `LLM_BASE_URL` / `LLM_API_KEY` overrides |
+| `ANTHROPIC_API_KEY` / `DEEPSEEK_API_KEY` / `DASHSCOPE_API_KEY` / `OPENROUTER_API_KEY` | Key for whichever provider is selected |
 | `DATABASE_URL` | Backend direct DB connection + LangGraph checkpointer |
 | `NEXT_PUBLIC_SUPABASE_URL` | Frontend + backend (required at backend startup) |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Frontend |
 | `SUPABASE_SERVICE_ROLE_KEY` | Next.js API routes needing elevated access |
-| `SUPABASE_JWT_SECRET` | Backend `verify_supabase_jwt` for `/api/chat` Bearer auth |
+| `SUPABASE_JWT_SECRET` | Not used by the backend: `verify_supabase_jwt` checks `/api/chat` Bearer tokens against the project's JWKS (`{NEXT_PUBLIC_SUPABASE_URL}/auth/v1/.well-known/jwks.json`) |
 | `NEXT_PUBLIC_BACKEND_URL` | Frontend AI chat → backend URL (defaults to `http://localhost:8000`) |
 | `ALLOWED_ORIGINS` | Extra CORS origins for the backend (comma-separated) |
 
-The backend hard-fails at startup if `NEXT_PUBLIC_SUPABASE_URL`, `DATABASE_URL`, or `ANTHROPIC_API_KEY` is missing.
+The backend hard-fails at startup if `NEXT_PUBLIC_SUPABASE_URL`, `DATABASE_URL`, or the selected provider's API key is missing.
 
 ## Auth Context Rules
 

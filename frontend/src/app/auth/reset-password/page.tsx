@@ -14,14 +14,22 @@ export default function ResetPasswordPage() {
   const [validToken, setValidToken] = useState(false);
 
   useEffect(() => {
-    // Check if we have a valid session (from password reset link)
+    // /auth/confirm and /auth/callback redirect here with ?error= when the link
+    // fails; Supabase itself puts error_description in the hash (e.g. expired link).
+    const query = new URLSearchParams(window.location.search);
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const linkError = query.get('error') || hash.get('error_description');
+
+    // The session was set by /auth/confirm or /auth/callback before redirecting here.
     supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) {
+      if (session && !linkError) {
         setValidToken(true);
       } else {
         setMessage({
           type: 'error',
-          text: 'Invalid or expired reset link. Please request a new one.',
+          text: linkError
+            ? `${linkError.replace(/\+/g, ' ')}. Please request a new reset link.`
+            : 'Invalid or expired reset link. Please request a new one.',
         });
       }
     });

@@ -1,0 +1,35 @@
+# Render Blueprint: the backend (FastAPI + LangGraph agent) as a free Docker web service.
+# The frontend stays on Vercel; point its NEXT_PUBLIC_BACKEND_URL at this service's URL.
+# Render: New -> Blueprint -> pick this repo. Auto-deploys on every push to main.
+#
+# Values marked `sync: false` are secrets: Render asks for them when the
+# Blueprint is created, and they are never stored in this file.
+
+services:
+  - type: web
+    name: teamfinder-backend
+    runtime: docker
+    plan: free
+    branch: main
+    dockerfilePath: ./docker/backend.Dockerfile
+    dockerContext: .
+    healthCheckPath: /
+    # Only rebuild when backend code or its image changes.
+    buildFilter:
+      paths:
+        - backend/**
+        - docker/backend.Dockerfile
+    envVars:
+      - key: NEXT_PUBLIC_SUPABASE_URL
+        value: https://fsiwgcrnxirgvkmdmvgd.supabase.co
+      - key: DATABASE_URL
+        sync: false
+      # anthropic | deepseek | qwen | openrouter (see .env.example)
+      - key: LLM_PROVIDER
+        sync: false
+      # Set the key matching LLM_PROVIDER, e.g. OPENROUTER_API_KEY for openrouter.
+      - key: OPENROUTER_API_KEY
+        sync: false
+      # Comma-separated extra CORS origins; *.vercel.app is already allowed.
+      - key: ALLOWED_ORIGINS
+        value: https://team-finder-self.vercel.app
